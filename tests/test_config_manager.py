@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "app", "bin"))
 
 from config_manager import (
-    ConfigManager, DEFAULT_CONFIG, validate_config,
+    ConfigManager, DEFAULT_CONFIG, normalize_config, validate_config,
     ABSOLUTE_MIN_PERCENT, _validate_curve, _validate_mode,
 )
 
@@ -184,6 +184,23 @@ class TestConfigManager(unittest.TestCase):
         cm2 = ConfigManager(self.tmpdir)
         cfg2 = cm2.load()
         self.assertEqual(cfg2["poll_interval"], 7)
+
+    def test_curve_update_persists_before_and_after_single_zone_migration(self):
+        cm = ConfigManager(self.tmpdir)
+        cm.load()
+        legacy_curve = [{"temp": 30, "pwm_percent": 25}, {"temp": 70, "pwm_percent": 85}]
+        zone_curve = [{"temp": 35, "pwm_percent": 30}, {"temp": 75, "pwm_percent": 95}]
+
+        cm.update({"curve": legacy_curve})
+        self.assertEqual(ConfigManager(self.tmpdir).load()["curve"], legacy_curve)
+
+        zone = normalize_config(cm.get())["zones"][0]
+        cm.update_zone(zone["id"], {"mode": "auto"})
+        cm.update({"curve": zone_curve})
+
+        saved_zone = ConfigManager(self.tmpdir).load()["zones"][0]
+        self.assertEqual(saved_zone["curve"], zone_curve)
+        self.assertEqual(saved_zone["mode"], "auto")
 
     def test_update_validates(self):
         cm = ConfigManager(self.tmpdir)

@@ -336,6 +336,10 @@ class ConfigManager:
         """
         with self._lock:
             merged = {**self._config, **partial}
+            zones = self._config.get("zones", [])
+            if len(zones) == 1 and "curve" in partial and "zones" not in partial:
+                # 单区域界面通过全局配置接口保存曲线，切换模式后配置可能已迁移为 v2。
+                merged["zones"] = [{**zones[0], "curve": partial["curve"]}]
             self._config = validate_config(merged, self._available_pwm)
             self.save()
             return copy.deepcopy(self._config)

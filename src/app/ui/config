@@ -7,12 +7,11 @@
             "type": "url",
             "protocol": "http",
             "port": "${port}",
-            "url": "${path}",
+            "url": "/",
             "allUsers": false,
             "control": {
                 "accessPerm": "editable",
-                "portPerm": "editable",
-                "pathPerm": "editable"
+                "portPerm": "editable"
             }
         }
     }
