@@ -5,7 +5,7 @@ Fan Controller for FlyNAS (fnOS) — FPK App with Universal hwmon Support
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-fnOS%20x86-green.svg)]()
 [![Python](https://img.shields.io/badge/Python-3.11%2B-yellow.svg)]()
-[![Tests](https://img.shields.io/badge/Tests-120%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-122%20passed-brightgreen.svg)]()
 
 English | [简体中文](README.md)
 
@@ -132,7 +132,7 @@ fnos-fan-control/
 │   ├── config/               # Privilege config
 │   ├── wizard/               # Install/config wizards
 │   └── manifest              # FPK metadata
-├── tests/                    # 120 unit + integration tests
+├── tests/                    # 122 unit + integration tests
 ├── scripts/                  # Build and cleanup scripts
 └── .github/workflows/        # CI auto-build
 ```
@@ -157,7 +157,7 @@ fnos-fan-control/
 ## Testing
 
 ```bash
-python -m unittest discover -s tests -v  # 120 tests
+python -m unittest discover -s tests -v  # 122 tests
 ```
 
 ## Contributing

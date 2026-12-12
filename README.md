@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-fnOS%20x86-green.svg)]()
 [![Python](https://img.shields.io/badge/Python-3.11%2B-yellow.svg)]()
-[![Tests](https://img.shields.io/badge/Tests-120%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-122%20passed-brightgreen.svg)]()
 
 [English](README_EN.md) | 简体中文
 
@@ -133,7 +133,7 @@ fnos-fan-control/
 │   ├── config/               # 权限配置
 │   ├── wizard/               # 安装/配置向导
 │   └── manifest              # FPK 元数据
-├── tests/                    # 120 个单元测试 + 集成测试
+├── tests/                    # 122 个单元测试 + 集成测试
 ├── scripts/                  # 构建和清理脚本
 └── .github/workflows/        # CI 自动构建
 ```
@@ -158,7 +158,7 @@ fnos-fan-control/
 ## 测试
 
 ```bash
-# 运行全部测试（120 个）
+# 运行全部测试（122 个）
 python -m unittest discover -s tests -v
 
 # 测试覆盖：

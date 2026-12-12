@@ -30,8 +30,10 @@ cp -r "$SRC_DIR/config" "$BUILD_DIR/"
 cp -r "$SRC_DIR/wizard" "$BUILD_DIR/"
 cp "$SRC_DIR/manifest" "$BUILD_DIR/"
 
-# 4. 写入 checksum
-sed -i "s/^checksum.*=.*/checksum              = ${CHECKSUM}/" "$BUILD_DIR/manifest"
+# 4. 写入 checksum（兼容 GNU/macOS sed）
+sed "s/^checksum.*=.*/checksum              = ${CHECKSUM}/" "$BUILD_DIR/manifest" \
+    > "$BUILD_DIR/manifest.tmp"
+mv "$BUILD_DIR/manifest.tmp" "$BUILD_DIR/manifest"
 
 # 5. 复制图标（如果有）
 for icon in ICON.PNG ICON_256.PNG; do
