@@ -617,8 +617,14 @@ document.getElementById('manualSlider').addEventListener('input',function(){docu
 
 async function applyManual(){
   const val=parseInt(document.getElementById('manualSlider').value);
-  const r=await api('config','POST',{manual_pwm_percent:val});
-  if(r&&r.ok)showToast('转速已设置为 '+val+'%');else showToast('设置失败','fail');
+  const zone=config.zones&&config.zones.length===1?config.zones[0]:null;
+  const path=zone?'zones/'+encodeURIComponent(zone.id)+'/config':'config';
+  const r=await api(path,'POST',{manual_pwm_percent:val});
+  if(r&&r.ok){
+    if(zone)zone.manual_pwm_percent=r.zone.manual_pwm_percent;
+    else config=r.config;
+    showToast('转速已设置为 '+val+'%');
+  }else showToast('设置失败','fail');
 }
 
 let curveData=JSON.parse(JSON.stringify(DEFAULT_CURVE));

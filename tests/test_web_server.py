@@ -126,6 +126,15 @@ class TestWebAPI(unittest.TestCase):
         if "min_pwm_percent" in config:
             self.assertGreaterEqual(config["min_pwm_percent"], 10)
 
+    def test_post_zone_config_updates_manual_pwm(self):
+        """v2 配置必须更新区域内的手动转速。"""
+        data = self._post("/api/zones/default/config", {"manual_pwm_percent": 65})
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["zone"]["manual_pwm_percent"], 65)
+
+        config = self._get("/api/config")
+        self.assertEqual(config["zones"][0]["manual_pwm_percent"], 65)
+
     # ── POST /api/logs/clear ──
 
     def test_post_clear_logs(self):
