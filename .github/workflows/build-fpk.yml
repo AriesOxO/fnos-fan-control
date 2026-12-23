@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号 (如 1.0.0)'
+        description: '版本号（须与 manifest 一致，如 1.1.5）'
         required: false
 
 permissions:
@@ -15,78 +15,65 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      FNPACK_VERSION: 1.3.4
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Get version
-        id: version
+      - name: 验证版本
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION="${{ github.event.release.tag_name }}"
-            VERSION="${VERSION#v}"
-          elif [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION=$(grep "^version" src/manifest | sed 's/.*=\s*//' | tr -d '[:space:]')
+          VERSION=$(awk -F= '/^version[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' src/manifest)
+          REQUESTED_VERSION="${RELEASE_TAG#v}"
+          REQUESTED_VERSION="${REQUESTED_VERSION:-${INPUT_VERSION:-$VERSION}}"
+          if [ "$REQUESTED_VERSION" != "$VERSION" ]; then
+            echo "错误：请求版本与 manifest 不一致。" >&2
+            exit 1
           fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "版本: $VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Build app.tgz
+      - name: 运行现有测试
+        run: python3 -m unittest discover -s tests
+
+      - name: 安装官方 fnpack
         run: |
-          cd src/app
-          tar czf /tmp/app.tgz bin ui
+          FNPACK_BIN="$RUNNER_TEMP/fnpack"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64" \
+            --output "$FNPACK_BIN"
+          chmod +x "$FNPACK_BIN"
+          "$FNPACK_BIN" --help
+          echo "FNPACK_BIN=$FNPACK_BIN" >> "$GITHUB_ENV"
 
-      - name: Calculate checksum
-        id: checksum
+      - name: 构建未签名调试包
         run: |
-          CHECKSUM=$(md5sum /tmp/app.tgz | awk '{print $1}')
-          echo "checksum=$CHECKSUM" >> $GITHUB_OUTPUT
-          echo "Checksum: $CHECKSUM"
-
-      - name: Prepare FPK structure
-        run: |
-          BUILD_DIR=/tmp/fpk-build
-          mkdir -p $BUILD_DIR
-
-          # 复制文件
-          cp /tmp/app.tgz $BUILD_DIR/
-          cp -r src/cmd $BUILD_DIR/
-          cp -r src/config $BUILD_DIR/
-          cp -r src/wizard $BUILD_DIR/
-          cp src/ICON.PNG $BUILD_DIR/
-          cp src/ICON_256.PNG $BUILD_DIR/
-
-          # 生成 manifest（写入版本和 checksum）
-          sed -e "s/^version.*=.*/version               = ${{ steps.version.outputs.version }}/" \
-              -e "s/^checksum.*=.*/checksum              = ${{ steps.checksum.outputs.checksum }}/" \
-              src/manifest > $BUILD_DIR/manifest
-
-          # 确保脚本有执行权限
-          chmod +x $BUILD_DIR/cmd/*
-
-          echo "=== FPK 内容 ==="
-          ls -la $BUILD_DIR/
-          echo "=== Manifest ==="
-          cat $BUILD_DIR/manifest
-
-      - name: Package FPK
-        run: |
-          cd /tmp/fpk-build
-          tar czf /tmp/fan-control-${{ steps.version.outputs.version }}.fpk \
-            app.tgz cmd config wizard manifest ICON.PNG ICON_256.PNG
-          echo "=== FPK 大小 ==="
-          du -h /tmp/fan-control-${{ steps.version.outputs.version }}.fpk
+          echo "仅生成未签名调试包，不能提交应用中心上架。"
+          bash scripts/build-fpk.sh src --nosign
+          cd build
+          sha256sum "fan-control-${VERSION}.fpk" > "fan-control-${VERSION}.fpk.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fan-control-${{ steps.version.outputs.version }}.fpk
-          path: /tmp/fan-control-${{ steps.version.outputs.version }}.fpk
+          name: fan-control-${{ env.VERSION }}-unsigned
+          path: build/fan-control-${{ env.VERSION }}.fpk*
 
-      - name: Upload to Release
+      - name: 上传缺少的 Release 附件
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: /tmp/fan-control-${{ steps.version.outputs.version }}.fpk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for FILE in "build/fan-control-${VERSION}.fpk" "build/fan-control-${VERSION}.fpk.sha256"; do
+            NAME="${FILE##*/}"
+            EXISTS=$(gh release view "$RELEASE_TAG" --json assets --jq ".assets[] | select(.name == \"$NAME\") | .name")
+            if [ -n "$EXISTS" ]; then
+              echo "保留已上传附件：$NAME"
+            else
+              gh release upload "$RELEASE_TAG" "$FILE"
+            fi
+          done
