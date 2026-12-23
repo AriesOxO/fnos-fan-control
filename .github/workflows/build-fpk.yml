@@ -25,6 +25,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           VERSION=$(awk -F= '/^version[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' src/manifest)
           REQUESTED_VERSION="${RELEASE_TAG#v}"
@@ -32,6 +33,12 @@ jobs:
           if [ "$REQUESTED_VERSION" != "$VERSION" ]; then
             echo "错误：请求版本与 manifest 不一致。" >&2
             exit 1
+          fi
+          if [ "$EVENT_NAME" = "release" ] || [ -n "$INPUT_VERSION" ]; then
+            if [ "$GITHUB_REF" != "refs/tags/v$VERSION" ]; then
+              echo "错误：发布构建必须从对应版本标签运行。" >&2
+              exit 1
+            fi
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
@@ -61,19 +68,13 @@ jobs:
           name: fan-control-${{ env.VERSION }}-unsigned
           path: build/fan-control-${{ env.VERSION }}.fpk*
 
-      - name: 上传缺少的 Release 附件
-        if: github.event_name == 'release'
+      - name: 上传 GitHub Actions 构建的 Release 附件
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.version != '')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || format('v{0}', inputs.version) }}
         run: |
-          for FILE in "build/fan-control-${VERSION}.fpk" "build/fan-control-${VERSION}.fpk.sha256"; do
-            NAME="${FILE##*/}"
-            EXISTS=$(gh release view "$RELEASE_TAG" --json assets --jq ".assets[] | select(.name == \"$NAME\") | .name")
-            if [ -n "$EXISTS" ]; then
-              echo "保留已上传附件：$NAME"
-            else
-              gh release upload "$RELEASE_TAG" "$FILE"
-            fi
-          done
+          gh release upload "$RELEASE_TAG" \
+            "build/fan-control-${VERSION}.fpk" \
+            "build/fan-control-${VERSION}.fpk.sha256" --clobber
