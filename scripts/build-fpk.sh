@@ -1,65 +1,46 @@
 #!/bin/bash
-# 飞牛NAS 风扇控制器 — FPK 打包脚本
-# 用法: bash build-fpk.sh [源码目录]
-# 输出: fan-control-{version}.fpk
+# 飞牛NAS 风扇控制器 — 使用官方 fnpack 打包
+# 用法: bash scripts/build-fpk.sh [源码目录] [fnpack build 参数]
+# 本地调试: bash scripts/build-fpk.sh src --nosign
+# 输出: build/fan-control-{version}.fpk
 
-set -e
+set -euo pipefail
 
-SRC_DIR="${1:-/tmp/fpk-src}"
-BUILD_DIR="/tmp/fpk-build"
-OUTPUT_DIR="/tmp"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="${1:-${SCRIPT_DIR}/../src}"
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+OUTPUT_DIR="${OUTPUT_DIR:-${SCRIPT_DIR}/../build}"
+FNPACK_BIN="${FNPACK_BIN:-fnpack}"
 
-echo "=== 开始打包 FPK ==="
+if ! FNPACK_BIN="$(command -v "$FNPACK_BIN")"; then
+    echo "错误: 未找到 fnpack，请安装官方工具或通过 FNPACK_BIN 指定路径。" >&2
+    exit 1
+fi
+FNPACK_BIN="$(cd "$(dirname "$FNPACK_BIN")" && pwd)/$(basename "$FNPACK_BIN")"
+SRC_DIR="$(cd "$SRC_DIR" && pwd)"
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 
-# 清理构建目录
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
+# 在临时副本中设置生命周期脚本权限，不改写源码。
+BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fan-control-fpk.XXXXXX")"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+mkdir "$BUILD_DIR/src"
+tar -C "$SRC_DIR" --exclude=__pycache__ --exclude='*.pyc' \
+    --exclude='*.pyo' --exclude=.DS_Store -cf - . |
+    tar -C "$BUILD_DIR/src" -xf -
+chmod +x "$BUILD_DIR/src/cmd/"*
 
-# 1. 打包 app.tgz
-echo "打包 app.tgz ..."
-cd "$SRC_DIR/app"
-tar czf "$BUILD_DIR/app.tgz" .
+APPNAME="$(awk -F= '/^appname[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$BUILD_DIR/src/manifest")"
+VERSION="$(awk -F= '/^version[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$BUILD_DIR/src/manifest")"
 
-# 2. 计算 checksum
-CHECKSUM=$(md5sum "$BUILD_DIR/app.tgz" | awk '{print $1}')
-echo "checksum: $CHECKSUM"
+echo "使用 fnpack 打包 ${APPNAME} ${VERSION}..."
+(
+    cd "$BUILD_DIR"
+    "$FNPACK_BIN" build --directory "$BUILD_DIR/src" "$@"
+)
 
-# 3. 复制文件到构建目录
-cp -r "$SRC_DIR/cmd" "$BUILD_DIR/"
-cp -r "$SRC_DIR/config" "$BUILD_DIR/"
-cp -r "$SRC_DIR/wizard" "$BUILD_DIR/"
-cp "$SRC_DIR/manifest" "$BUILD_DIR/"
-
-# 4. 写入 checksum（兼容 GNU/macOS sed）
-sed "s/^checksum.*=.*/checksum              = ${CHECKSUM}/" "$BUILD_DIR/manifest" \
-    > "$BUILD_DIR/manifest.tmp"
-mv "$BUILD_DIR/manifest.tmp" "$BUILD_DIR/manifest"
-
-# 5. 复制图标（如果有）
-for icon in ICON.PNG ICON_256.PNG; do
-    if [ -f "$SRC_DIR/$icon" ]; then
-        cp "$SRC_DIR/$icon" "$BUILD_DIR/"
-    else
-        # 生成占位图标（1x1 像素 PNG）
-        printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' > "$BUILD_DIR/$icon"
-    fi
-done
-
-# 6. 确保脚本有执行权限
-chmod +x "$BUILD_DIR/cmd/"*
-
-# 7. 读取版本号
-VERSION=$(grep "^version" "$BUILD_DIR/manifest" | sed 's/.*=\s*//' | tr -d '[:space:]')
-echo "版本: $VERSION"
-
-# 8. 打包 FPK
-FPK_NAME="fan-control-${VERSION}.fpk"
-cd "$BUILD_DIR"
-tar czf "$OUTPUT_DIR/$FPK_NAME" .
-
-echo ""
-echo "=== 打包完成 ==="
-echo "输出: $OUTPUT_DIR/$FPK_NAME"
-echo "大小: $(du -h "$OUTPUT_DIR/$FPK_NAME" | awk '{print $1}')"
-echo ""
-cat "$BUILD_DIR/manifest"
+FPK_PATH="$OUTPUT_DIR/${APPNAME}-${VERSION}.fpk"
+mv "$BUILD_DIR/${APPNAME}.fpk" "$FPK_PATH"
+echo "打包完成: $FPK_PATH"

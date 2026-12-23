@@ -457,7 +457,7 @@ async function api(path,method='GET',body=null){
   try{
     const opts={method,headers:{}};
     if(body){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body)}
-    const r=await fetch('/api/'+path,opts);const d=await r.json();
+    const r=await fetch('api/'+path,opts);const d=await r.json();
     if(!connected){connected=true;currentInterval=baseInterval;startPolling(baseInterval);updateConnectionStatus()}
     return d;
   }catch(e){
@@ -807,7 +807,7 @@ async function fetchLogs(){
 async function doLogin(){
   const pw=document.getElementById('loginPassword').value;
   try{
-    const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
+    const r=await fetch('api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     const d=await r.json();
     if(d.ok){document.getElementById('loginOverlay').style.display='none';startApp()}
     else{document.getElementById('loginError').textContent=d.error||'密码错误'}
@@ -821,7 +821,7 @@ async function startApp(){
 
 async function init(){
   try{
-    const r=await fetch('/api/auth/status');const d=await r.json();
+    const r=await fetch('api/auth/status');const d=await r.json();
     if(d.auth_enabled&&!d.authenticated){
       document.getElementById('loginOverlay').style.display='flex';
       document.getElementById('loginPassword').focus();

@@ -16,6 +16,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 
 # 确保能导入同目录模块
 sys.path.insert(0, os.path.dirname(__file__))
@@ -23,7 +24,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from hardware import Hardware
 from config_manager import ConfigManager
 from fan_controller import FanController
-from web_server import FanControlHTTPServer
+from web_server import FanControlHTTPServer, FanControlUnixServer, load_auth_token
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ def main():
     logger.info("风扇控制器启动中...")
 
     # ── 环境变量 ──
-    app_dest = os.environ.get("TRIM_APPDEST", os.path.dirname(__file__))
+    app_dest = os.environ.get("TRIM_APPDEST", os.path.dirname(os.path.dirname(__file__)))
     config_dir = os.environ.get("TRIM_PKGETC", "/tmp/fan-control-etc")
     port = int(os.environ.get("TRIM_SERVICE_PORT") or "9511")
     # 默认 0.0.0.0 允许局域网访问；如需限制仅本机访问可设 FAN_CONTROL_BIND=127.0.0.1
@@ -78,6 +79,8 @@ def main():
     # ── 5. 注册退出处理 ──
     cleanup_done = False
     server = None
+    gateway_server = None
+    gateway_thread = None
 
     def cleanup():
         nonlocal cleanup_done
@@ -92,11 +95,15 @@ def main():
         # 不在信号处理器中调用 sys.exit（避免锁未释放风险）
         # 通过 shutdown 让 serve_forever 正常返回
         if server:
-            server.shutdown()
+            # shutdown 不能在运行 serve_forever 的同一线程中调用。
+            threading.Thread(target=server.shutdown, daemon=True).start()
 
     def reload_handler(signum, frame):
         logger.info("收到 SIGHUP，重新加载配置")
         cm.load()
+        for active_server in (server, gateway_server):
+            if active_server:
+                active_server.auth_token = load_auth_token(config_dir)
 
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
@@ -113,6 +120,11 @@ def main():
     # ── 8. 启动 HTTP 服务（主线程阻塞） ──
     try:
         server = FanControlHTTPServer(bind_address, port, fc, cm, hardware=hw, config_dir=config_dir)
+        gateway_server = FanControlUnixServer(
+            os.path.join(app_dest, "app.sock"), fc, cm, hardware=hw, config_dir=config_dir
+        )
+        gateway_thread = threading.Thread(target=gateway_server.serve_forever, daemon=True)
+        gateway_thread.start()
         logger.info("风扇控制器已就绪")
         server.serve_forever()
     except KeyboardInterrupt:
@@ -120,6 +132,13 @@ def main():
     except Exception as e:
         logger.error("HTTP 服务异常: %s", e)
     finally:
+        if gateway_thread and gateway_thread.is_alive():
+            gateway_server.shutdown()
+            gateway_thread.join()
+        if gateway_server:
+            gateway_server.server_close()
+        if server:
+            server.server_close()
         cleanup()
 
 

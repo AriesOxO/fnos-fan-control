@@ -15,15 +15,20 @@ Web 服务 — 基于 http.server 的 REST API
   POST /api/zones/{id}/config   → 更新指定区域配置
 """
 
+import errno
 import json
 import logging
 import os
+import socket
+import stat
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from socketserver import ThreadingMixIn
+from socketserver import ThreadingMixIn, UnixStreamServer
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
 MAX_POST_BODY = 4096  # 4KB
+GATEWAY_PREFIX = "/app/fan-control"
 
 
 def load_auth_token(config_dir: str) -> str | None:
@@ -43,6 +48,34 @@ class FanControlHandler(BaseHTTPRequestHandler):
     # 静默日志
     def log_message(self, format, *args):
         pass
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+
+        path = urlsplit(self.path)
+        prefix = getattr(self.server, "gateway_prefix", "")
+        if prefix:
+            # 只有 Unix Socket 上的请求使用飞牛网关提供的身份信息。
+            if self.headers.get("X-Trim-Isadmin") != "true":
+                self._error_response(403, "Administrator access required")
+                return False
+            if path.path == prefix and self.command in ("GET", "HEAD"):
+                location = prefix + "/"
+                if path.query:
+                    location += "?" + path.query
+                self.send_response(307)
+                self.send_header("Location", location)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            if not path.path.startswith(prefix + "/"):
+                self._error_response(404, "Not Found")
+                return False
+            self.path = path.path[len(prefix):]
+        else:
+            self.path = path.path
+        return True
 
     def _check_auth(self) -> bool:
         """检查认证，返回 True 表示通过（无密码或密码正确）"""
@@ -65,8 +98,7 @@ class FanControlHandler(BaseHTTPRequestHandler):
         return False
 
     def end_headers(self):
-        # 允许被 iframe 嵌入 + 跨域访问
-        self.send_header("X-Frame-Options", "ALLOWALL")
+        # fnOS 桌面通过 iframe 打开应用，由 CSP 声明允许嵌入。
         self.send_header("Content-Security-Policy", "frame-ancestors *")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -235,7 +267,8 @@ class FanControlHandler(BaseHTTPRequestHandler):
             # 密码正确，设置 cookie
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Set-Cookie", "fc_token={}; Path=/; HttpOnly; SameSite=Strict".format(token))
+            cookie_path = getattr(self.server, "gateway_prefix", "") + "/"
+            self.send_header("Set-Cookie", "fc_token={}; Path={}; HttpOnly; SameSite=Strict".format(token, cookie_path))
             body_bytes = json.dumps({"ok": True}).encode("utf-8")
             self.send_header("Content-Length", str(len(body_bytes)))
             self.end_headers()
@@ -338,3 +371,48 @@ class FanControlHTTPServer(ThreadingMixIn, HTTPServer):
             logger.info("Web 服务启动: http://%s:%d (认证已启用)", bind_address, port)
         else:
             logger.info("Web 服务启动: http://%s:%d (无认证)", bind_address, port)
+
+
+class FanControlUnixServer(ThreadingMixIn, UnixStreamServer):
+    """供飞牛统一网关转发 HTTP 请求的 Unix Socket 服务。"""
+
+    daemon_threads = True
+    gateway_prefix = GATEWAY_PREFIX
+
+    def __init__(self, socket_path: str, fan_controller, config_manager,
+                 hardware=None, config_dir: str = ""):
+        self.fan_controller = fan_controller
+        self.config_manager = config_manager
+        self.hardware = hardware
+        self.auth_token = load_auth_token(config_dir) if config_dir else None
+        self._socket_path = socket_path
+        self._socket_identity = None
+
+        # 异常退出可能留下 socket；只清理已停止监听的 socket 文件。
+        if os.path.lexists(socket_path):
+            if not stat.S_ISSOCK(os.lstat(socket_path).st_mode):
+                raise ValueError("Gateway socket path is occupied by a non-socket file")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                error = probe.connect_ex(socket_path)
+            if error == errno.ECONNREFUSED:
+                os.unlink(socket_path)
+            elif error == 0:
+                raise OSError(errno.EADDRINUSE, "Gateway socket is already in use")
+            elif error != errno.ENOENT:
+                raise OSError(error, "Cannot access gateway socket")
+
+        super().__init__(socket_path, FanControlHandler)
+        info = os.stat(socket_path)
+        self._socket_identity = (info.st_dev, info.st_ino)
+        logger.info("飞牛网关服务启动: %s → %s", self.gateway_prefix, socket_path)
+
+    def server_close(self):
+        super().server_close()
+        if self._socket_identity is None:
+            return
+        try:
+            info = os.lstat(self._socket_path)
+            if (info.st_dev, info.st_ino) == self._socket_identity:
+                os.unlink(self._socket_path)
+        except FileNotFoundError:
+            pass

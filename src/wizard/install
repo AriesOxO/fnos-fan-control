@@ -25,18 +25,6 @@
         "items": [
             {
                 "type": "text",
-                "field": "port",
-                "label": "管理端口",
-                "initValue": "9511",
-                "rules": [
-                    {
-                        "required": true,
-                        "message": "端口号不能为空"
-                    }
-                ]
-            },
-            {
-                "type": "text",
                 "field": "wizard_password",
                 "label": "访问密码",
                 "initValue": "",
@@ -45,7 +33,7 @@
             },
             {
                 "type": "tips",
-                "helpText": "设置密码后，访问 Web 界面需要输入密码。留空则无需认证。"
+                "helpText": "安装后从飞牛桌面打开风扇控制器。设置密码后，需要在窗口内输入密码；留空则无需应用密码。"
             }
         ]
     }

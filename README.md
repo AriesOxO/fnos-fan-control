@@ -16,6 +16,7 @@
 - **多设备兼容** — 通用 hwmon 探测，支持 ITE/Nuvoton/Fintek 等芯片，Intel + AMD CPU 温度
 - **多风扇区域** — 每个区域独立绑定 PWM 通道、温度来源和温控曲线
 - **Web 管理界面** — 深色主题，实时监控，响应式布局，事件日志
+- **fnOS 内部窗口** — 从飞牛桌面图标或应用中心打开，通过统一网关兼容 HTTPS 和反向代理访问
 - **多层安全防护** — 看门狗、异常降级、pwm_enable 自愈、最低转速保护（10%）
 - **访问密码** — 可选密码认证，Cookie + Header 双模式，安装时配置
 - **零依赖** — 仅 Python 标准库，多线程 HTTP，内存 ≤ 15MB
@@ -60,10 +61,13 @@
 git clone https://github.com/AriesOxO/fnos-fan-control.git
 cd fnos-fan-control
 
-# 上传到 fnOS 服务器打包
-scp -r src/ user@nas:/tmp/fpk-src/
-ssh user@nas 'cd /tmp/fpk-src && fnpack build'
+# 安装对应系统和架构的官方 fnpack 后，构建本地调试包
+bash scripts/build-fpk.sh src --nosign
 ```
+
+输出为 `build/fan-control-{version}.fpk`，可在飞牛应用中心手动安装。fnpack 支持在 macOS、Linux 和 Windows 上直接打包；上面的 Bash 脚本适用于 macOS 和 Linux。工具未加入 PATH 时，可用 `FNPACK_BIN=/绝对路径/fnpack` 指定。
+
+`--nosign` 仅用于本地调试，生成的包不能提交上架。签名构建需先按官方文档导入开发者私钥和证书，再执行 `bash scripts/build-fpk.sh src`；也可以追加 `--key` 和 `--cert`，文件路径使用绝对路径。参考 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) 和 [应用签名](https://developer.fnnas.com/docs/quick-started/app-signing/)。
 
 ### 卸载与重装
 
@@ -87,6 +91,14 @@ rm -rf /var/apps/fan-control
 ```
 
 ## 使用说明
+
+### 打开管理界面
+
+在飞牛桌面双击“风扇控制器”，或在应用中心点击应用的打开按钮，管理界面会在 fnOS 桌面窗口中显示。设置了访问密码时，在窗口内完成登录即可。
+
+桌面入口按官方 [应用入口](https://developer.fnnas.com/docs/core-concepts/app-entry/) 和 [统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/) 文档配置，访问路径为 `/app/fan-control/`。窗口使用飞牛当前的域名、协议和端口，支持 HTTPS 及反向代理，无需另行填写应用访问端口。
+
+该入口仅限管理员使用，应用密码仍可在安装向导和应用设置中配置。局域网内也可通过 `http://NAS的局域网IP:9511/` 直接访问。
 
 ### 运行模式
 

@@ -16,6 +16,7 @@ English | [简体中文](README.md)
 - **Multi-device Compatible** — Universal hwmon detection, supports ITE/Nuvoton/Fintek chips, Intel + AMD CPU temps
 - **Multi-zone Control** — Independent PWM channels, temp sources, and curves per zone
 - **Web Management UI** — Dark theme, real-time monitoring, responsive, event logging
+- **fnOS Desktop Window** — Open inside fnOS through its unified gateway, with HTTPS and reverse proxy support
 - **Multi-layer Safety** — Watchdog, degradation, pwm_enable self-healing, min speed protection (10%)
 - **Password Auth** — Optional password protection, Cookie + Header dual mode
 - **Zero Dependencies** — Python stdlib only, threaded HTTP, memory ≤ 15MB
@@ -60,9 +61,13 @@ Universal hwmon detection — any chip with `pwm` files can be controlled:
 git clone https://github.com/AriesOxO/fnos-fan-control.git
 cd fnos-fan-control
 
-scp -r src/ user@nas:/tmp/fpk-src/
-ssh user@nas 'cd /tmp/fpk-src && fnpack build'
+# Install the official fnpack for your OS and architecture first
+bash scripts/build-fpk.sh src --nosign
 ```
+
+The output is `build/fan-control-{version}.fpk`, ready for manual installation in fnOS App Center. fnpack supports local builds on macOS, Linux, and Windows; the Bash wrapper above supports macOS and Linux. Set `FNPACK_BIN=/absolute/path/to/fnpack` if the tool is not on PATH.
+
+`--nosign` is for local debugging only; unsigned packages cannot be submitted to the app store. For a signed build, import your developer key and certificate as documented, then run `bash scripts/build-fpk.sh src`. You can also pass `--key` and `--cert` with absolute file paths. See [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) and [App Signing](https://developer.fnnas.com/docs/quick-started/app-signing/).
 
 ### Uninstall & Reinstall
 
@@ -86,6 +91,14 @@ rm -rf /var/apps/fan-control
 ```
 
 ## Usage
+
+### Open the Management UI
+
+Double-click the Fan Controller icon on the fnOS desktop, or open the app from App Center. The management UI appears inside an fnOS desktop window. If an access password is configured, sign in within that window.
+
+The desktop entry follows the official [App Entry](https://developer.fnnas.com/docs/core-concepts/app-entry/) and [Unified Gateway](https://developer.fnnas.com/docs/core-concepts/gateway-registration/) guides. Its path is `/app/fan-control/`, using the same hostname, protocol, and port as fnOS. HTTPS and reverse proxy access require no separate application port.
+
+The gateway entry is restricted to administrators. The optional application password can still be configured during installation or in app settings. Direct LAN access remains available at `http://NAS-LAN-IP:9511/`.
 
 ### Operating Modes
 

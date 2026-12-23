@@ -4,17 +4,6 @@
         "items": [
             {
                 "type": "text",
-                "field": "port",
-                "label": "访问端口",
-                "rules": [
-                    {
-                        "required": true,
-                        "message": "端口号不能为空"
-                    }
-                ]
-            },
-            {
-                "type": "text",
                 "field": "wizard_password",
                 "label": "访问密码",
                 "placeholder": "留空则关闭认证"
